@@ -57,3 +57,30 @@ test('rankings reserve handles, verify rounds and keep tied best scores across r
   assert.equal(board.personal.name, 'Fore')
   assert.deepEqual((await api('tideline')).rows, [])
 })
+
+test('rankings answer malformed or oversized request bodies with JSON errors and no stack trace', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'rank-'))
+  const host = createGolfHost({ port: 0, hostname: '127.0.0.1', dataDir })
+  const url = await host.listen()
+  const logged = []
+  const original = console.error
+  console.error = (...args) => logged.push(args)
+  t.after(async () => {
+    console.error = original
+    await host.close()
+    rmSync(dataDir, { recursive: true, force: true })
+  })
+  const post = (body) =>
+    fetch(url + '/api/rankings/players', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    })
+  const malformed = await post('{bad')
+  assert.equal(malformed.status, 400)
+  assert.deepEqual(await malformed.json(), { error: 'Invalid request.' })
+  const large = await post(JSON.stringify({ name: 'x'.repeat(40000) }))
+  assert.equal(large.status, 413)
+  assert.deepEqual(await large.json(), { error: 'Request is too large.' })
+  assert.deepEqual(logged, [])
+})
